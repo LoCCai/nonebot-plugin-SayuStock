@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+import sys
 from pathlib import Path
 from dataclasses import dataclass
 
@@ -9,7 +10,8 @@ from fastapi import FastAPI, Request, HTTPException
 from fastapi.testclient import TestClient
 
 from nonebot_plugin_sayustock import config
-from nonebot_plugin_sayustock.web import ROUTER_PREFIX, host as host_module, get_router
+from nonebot_plugin_sayustock.web import ROUTER_PREFIX, host as host_module, get_router, mount_webui
+from nonebot_plugin_sayustock.web.api import PLUGIN_PREFIX
 from nonebot_plugin_sayustock.runtime import Runtime, set_runtime
 from nonebot_plugin_sayustock.web.host import HostDependencies
 from nonebot_plugin_sayustock.services.market import MarketService
@@ -84,6 +86,46 @@ def test_membership_is_required(client):
     response = client.get(f"{ROUTER_PREFIX}/api/health", headers=headers())
     assert response.status_code == 200
     assert response.json()["ok"] is True
+
+
+@pytest.mark.parametrize("spa_first", [True, False])
+def test_qweb_mount_preserves_spa_navigation_and_protected_plugin(spa_first, tmp_path, monkeypatch):
+    frontend = pytest.importorskip("src.qi_web.frontend")
+    dist = tmp_path / "web" / "dist"
+    dist.mkdir(parents=True)
+    (dist / "index.html").write_text("<html>QWeb SPA</html>", encoding="utf-8")
+    monkeypatch.setattr(frontend, "FRONTEND_CANONICAL_DIRECTORY", dist)
+    app = FastAPI()
+    if spa_first:
+        frontend.mount_frontend(app, dist)
+    assert mount_webui(app, FAKE_HOST)
+    if not spa_first:
+        frontend.mount_frontend(app, dist)
+    client = TestClient(app)
+    for path in (ROUTER_PREFIX, ROUTER_PREFIX + "/"):
+        response = client.get(path, headers={"Accept": "text/html"}, follow_redirects=False)
+        assert response.status_code == 200 and "QWeb SPA" in response.text
+    assert client.get(PLUGIN_PREFIX + "/").status_code == 401
+    page = client.get(PLUGIN_PREFIX + "/", headers=headers())
+    assert page.status_code == 200 and "QWeb SPA" not in page.text
+    for prefix in (ROUTER_PREFIX, PLUGIN_PREFIX):
+        assert client.get(prefix + "/api/health").status_code == 401
+        assert client.get(prefix + "/api/health", headers=headers()).json()["ok"]
+        assert client.post(prefix + "/api/command", headers=headers(csrf=False), json={"text": "股票"}).status_code == 403
+        embed = client.get(prefix + "/embed", headers=headers(), follow_redirects=False)
+        assert embed.headers["location"] == PLUGIN_PREFIX + "/?embed=1"
+
+
+def test_standalone_mount_keeps_legacy_page(monkeypatch):
+    monkeypatch.setitem(sys.modules, "src.qi_web.plugin_pages", None)
+    app = FastAPI()
+    assert mount_webui(app, FAKE_HOST)
+    client = TestClient(app)
+    for prefix in (ROUTER_PREFIX, PLUGIN_PREFIX):
+        assert client.get(prefix, follow_redirects=False).status_code == 401
+        root = client.get(prefix, headers=headers(), follow_redirects=False)
+        assert root.headers["location"] == prefix + "/"
+        assert client.get(prefix + "/", headers=headers()).status_code == 200
 
 
 def test_overview_quote_and_page(client):

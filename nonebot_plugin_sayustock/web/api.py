@@ -49,6 +49,7 @@ from ..services.charts import (
 from ..services.overview import breadth_svg, market_mood, sources_text
 
 ROUTER_PREFIX = "/qweb/sayustock"
+PLUGIN_PREFIX = "/qweb/api/v1/plugins/sayustock"
 
 
 def _mount_path(request: Request, prefix: str) -> str:
@@ -92,8 +93,9 @@ def _unavailable_router() -> APIRouter:
     return router
 
 
-def _build_router(host: HostDependencies, prefix: str = ROUTER_PREFIX) -> APIRouter:
+def _build_router(host: HostDependencies, prefix: str = ROUTER_PREFIX, *, page_prefix: str | None = None) -> APIRouter:
     router = APIRouter()
+    page = page_prefix or prefix
 
     async def member(account: Any = Depends(host.require_membership)) -> WebAccount:
         try:
@@ -111,15 +113,13 @@ def _build_router(host: HostDependencies, prefix: str = ROUTER_PREFIX) -> APIRou
         if not request.headers.get(CSRF_HEADER, "").strip():
             raise HTTPException(status_code=403, detail=f"缺少 {CSRF_HEADER}")
 
-    @router.get(f"{prefix}", include_in_schema=False)
     async def root(_account: WebAccount = Depends(member)) -> Any:
         return RedirectResponse(url=f"{prefix}/")
 
     @router.get(f"{prefix}/embed", include_in_schema=False)
-    async def embed(_account: WebAccount = Depends(member)) -> Any:
-        return RedirectResponse(url=f"{prefix}/?embed=1")
+    async def embed(request: Request, _account: WebAccount = Depends(member)) -> Any:
+        return RedirectResponse(url=f"{_mount_path(request, page)}/?embed=1")
 
-    @router.get(f"{prefix}/", include_in_schema=False)
     async def index(_account: WebAccount = Depends(member)) -> Any:
         path = TEMPLATES_DIR / "index.html"
         if not path.is_file():
@@ -134,6 +134,11 @@ def _build_router(host: HostDependencies, prefix: str = ROUTER_PREFIX) -> APIRou
             ),
         }
         return FileResponse(path, media_type="text/html; charset=utf-8", headers=headers)
+
+    # In QWeb, the legacy page URL belongs to the SPA with its login flow.
+    if page == prefix:
+        router.add_api_route(prefix, root, methods=["GET"], include_in_schema=False)
+        router.add_api_route(f"{prefix}/", index, methods=["GET"], include_in_schema=False)
 
     @router.get(f"{prefix}/static/{{path:path}}", include_in_schema=False)
     async def static(path: str, _account: WebAccount = Depends(member)) -> Any:
@@ -586,7 +591,7 @@ def _build_router(host: HostDependencies, prefix: str = ROUTER_PREFIX) -> APIRou
             "homepage": PLUGIN_HOMEPAGE,
             "mount": mount,
             "entry": f"{mount}/",
-            "embed": f"{mount}/?embed=1",
+            "embed": f"{_mount_path(request, page)}/?embed=1",
             "admin": f"{mount}/api/qweb/manifest",
             "catalog": f"{mount}/api/qweb/catalog",
             "tools": f"{mount}/api/qweb/tools",
@@ -644,8 +649,8 @@ def mount_webui(app: Any, host: HostDependencies | None = None) -> bool:
             from src.qi_web.plugin_pages import include_plugin_router
         except ImportError:
             include_plugin_router = None
-        for prefix in (ROUTER_PREFIX, "/qweb/api/v1/plugins/sayustock"):
-            router = _build_router(resolved, prefix)
+        for prefix in (ROUTER_PREFIX, PLUGIN_PREFIX):
+            router = _build_router(resolved, prefix, page_prefix=PLUGIN_PREFIX if include_plugin_router else prefix)
             if include_plugin_router is None:
                 app.include_router(router)
             else:
