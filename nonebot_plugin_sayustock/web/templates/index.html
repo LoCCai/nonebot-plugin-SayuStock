@@ -64,7 +64,7 @@
         </div>
       </div>
       <a class="side-chat" href="/qweb/chat" target="_top">打开七七 AI 对话</a>
-      <p class="side-note">行情仅供研究，不构成投资建议。写操作使用宿主登录会话与 CSRF 令牌。</p>
+      <p class="side-note">行情仅供研究，不构成投资建议。</p>
     </aside>
 
     <main class="main" id="main">
@@ -81,6 +81,20 @@
       </header>
 
       <section class="view is-active" id="view-market" aria-labelledby="view-title">
+        <section class="panel heatmap-panel" aria-labelledby="heatmap-title">
+          <div class="heatmap-head">
+            <div class="heatmap-identity">
+              <span class="heatmap-icon" aria-hidden="true"><i></i><i></i><i></i></span>
+              <div><h3 id="heatmap-title">大盘云图</h3><p>看市值分布与个股涨跌</p></div>
+            </div>
+            <div class="heatmap-markets" role="group" aria-label="选择云图市场">
+              <button type="button" data-heatmap="A股" aria-pressed="false">A股</button>
+              <button type="button" data-heatmap="港股" aria-pressed="false">港股</button>
+              <button type="button" data-heatmap="美股" aria-pressed="false">美股</button>
+            </div>
+          </div>
+          <div class="command-output" id="heatmap-output" aria-live="polite" hidden></div>
+        </section>
         <div class="panel hero">
           <div class="hero-head">
             <div>
@@ -491,16 +505,26 @@
       </section>
 
       <section class="view" id="view-workbench" aria-labelledby="view-title">
-        <div class="panel">
-          <form class="inline-form" id="feature-form">
-            <label>类别<select id="feature-category"></select></label>
-            <label>功能<select id="feature-command"></select></label>
-            <label>业务参数<input id="feature-argument" type="text" maxlength="2000" aria-describedby="feature-usage"></label>
-            <label>操作范围<select id="feature-group"><option value="">个人</option></select></label>
-            <button class="primary" type="submit" id="feature-submit" disabled>查询</button>
-          </form>
-          <p class="hint" id="feature-usage" aria-live="polite"></p>
-          <div id="feature-output" class="task-output" hidden aria-live="polite"></div>
+        <div class="feature-workspace">
+          <section class="panel feature-library" aria-labelledby="library-title">
+            <h3 id="library-title">功能目录</h3>
+            <div class="feature-filters">
+              <label class="field"><span>搜索功能</span><input type="search" id="feature-search" placeholder="名称或群指令别名" autocomplete="off"></label>
+              <label class="field"><span>分类</span><select id="feature-category"><option value="">全部分类</option></select></label>
+            </div>
+            <div id="feature-choices" role="group" aria-label="股票功能"></div>
+            <p id="feature-empty" class="hint" role="status" hidden>没有匹配的功能</p>
+          </section>
+          <section class="panel feature-detail" aria-labelledby="feature-title">
+            <h3 id="feature-title">选择功能</h3>
+            <p class="hint" id="feature-usage" aria-live="polite"></p>
+            <form id="feature-form" hidden>
+              <label class="field"><span>参数</span><input id="feature-argument" type="text" maxlength="2000" aria-describedby="feature-usage" placeholder="按上方用法填写"></label>
+              <label class="field"><span>操作范围</span><select id="feature-group"><option value="">个人</option></select></label>
+              <button class="primary" type="submit" id="feature-submit" disabled>查询</button>
+            </form>
+            <div id="feature-output" class="command-output" aria-live="polite" hidden></div>
+          </section>
         </div>
       </section>
       <section class="view" id="view-help" aria-labelledby="view-title">

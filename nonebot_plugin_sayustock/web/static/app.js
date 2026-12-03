@@ -1033,6 +1033,9 @@
     if (state.view === "market") {
       state.overviewLoaded = false;
       void loadOverview();
+      if (selectedMarket && !$("heatmap-output").hidden) void showHeatmap(selectedMarket, true);
+    } else if (state.view === "workbench") {
+      void loadFeatures();
     } else if (state.view === "discover") {
       refreshDiscover();
     } else if (state.view === "watchlist") {
@@ -1059,17 +1062,59 @@
     });
   }
 
+  const heatmaps = new Map();
+  let selectedMarket = "";
+  let heatmapSelection = 0;
+
+  async function showHeatmap(market, refresh = false) {
+    const output = $("heatmap-output");
+    let entry = heatmaps.get(market);
+    if (!refresh && selectedMarket === market && !output.hidden && (entry?.pending || Date.now() < entry?.expires)) return;
+    selectedMarket = market;
+    const selection = ++heatmapSelection;
+    document.querySelectorAll("[data-heatmap]").forEach(button => {
+      button.setAttribute("aria-pressed", String(button.dataset.heatmap === market));
+    });
+    const command = "大盘云图 " + market;
+    if (!entry || !entry.pending && (refresh || Date.now() >= entry.expires)) {
+      entry = {pending: true, expires: 0};
+      heatmaps.set(market, entry);
+      entry.promise = api("/features/" + encodeURIComponent("大盘云图"), {
+        method: "POST",
+        body: JSON.stringify({argument: market === "A股" ? "" : market})
+      }).then(payload => {
+        if (payload.structured?.error) throw new Error(payload.text || "云图数据暂不可用");
+        entry.expires = Date.now() + 60000;
+        return payload;
+      }).finally(() => { entry.pending = false; });
+    }
+    if (entry.pending) outputLoading(output, command);
+    try {
+      const payload = await entry.promise;
+      if (selection === heatmapSelection) renderCommand(payload, command, output);
+    } catch (error) {
+      if (selection === heatmapSelection) outputError(output, error.message || String(error), command);
+    }
+  }
+
   let features = [];
+  let currentFeature;
   let featureGroupsLoaded = false;
+  let featureCatalogLoading = false;
 
   async function loadFeatures() {
-    if (features.length) return;
+    if (features.length || featureCatalogLoading) return;
+    featureCatalogLoading = true;
+    $("feature-usage").textContent = "正在加载功能…";
     try {
       features = (await api("/features")).items;
-      $("feature-category").replaceChildren(...Array.from(new Set(features.map(f => f.category)), c => new Option(c, c)));
-      chooseCategory();
-    } catch (e) {
-      $("feature-usage").textContent = String(e.message || e);
+      const categories = Array.from(new Set(features.map(f => f.category)), c => new Option(c, c));
+      $("feature-category").replaceChildren(new Option("全部分类", ""), ...categories);
+      filterFeatures();
+    } catch (error) {
+      $("feature-usage").textContent = error.message || String(error);
+    } finally {
+      featureCatalogLoading = false;
     }
   }
 
@@ -1084,26 +1129,53 @@
     }
   }
 
-  function chooseCategory() {
-    const list = features.filter(f => f.category === $("feature-category").value);
-    $("feature-command").replaceChildren(...list.map(f => new Option(f.command, f.command)));
-    chooseFeature();
+  function filterFeatures() {
+    const query = valueOf("feature-search").replace(/^\//, "").toLowerCase();
+    const category = valueOf("feature-category");
+    const list = features.filter(feature => {
+      const names = [feature.command, ...feature.aliases];
+      return (!category || feature.category === category)
+        && names.some(name => name.toLowerCase().includes(query));
+    });
+    const buttons = list.map(feature => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "feature-choice";
+      button.dataset.feature = feature.command;
+      button.textContent = feature.command;
+      return button;
+    });
+    $("feature-choices").replaceChildren(...buttons);
+    $("feature-empty").hidden = list.length > 0;
+    chooseFeature(list.includes(currentFeature) ? currentFeature : list[0]);
   }
 
-  function chooseFeature() {
-    const f = features.find(f => f.command === $("feature-command").value);
-    $("feature-usage").textContent = f?.usage || "";
-    $("feature-submit").disabled = !f;
-    $("feature-submit").textContent = f?.writes ? "办理" : "查询";
-    $("feature-argument").value = "";
-    $("feature-output").hidden = true;
+  function chooseFeature(feature) {
+    const changed = feature !== currentFeature;
+    currentFeature = feature;
+    $("feature-choices").querySelectorAll("button").forEach(button => {
+      button.setAttribute("aria-pressed", String(button.dataset.feature === feature?.command));
+    });
+    $("feature-title").textContent = feature?.command || "选择功能";
+    $("feature-usage").textContent = feature?.usage || "";
+    $("feature-form").hidden = !feature;
+    $("feature-submit").disabled = !feature;
+    $("feature-submit").textContent = feature?.writes ? "确认办理" : "查询";
+    if (changed) {
+      $("feature-argument").value = "";
+      $("feature-output").hidden = true;
+    }
   }
 
   async function submitFeature(e) {
     e.preventDefault();
-    const spec = features.find(f => f.command === $("feature-command").value);
+    const spec = currentFeature;
     if (!spec || $("feature-submit").disabled) return;
     const body = {argument: valueOf("feature-argument"), group_id: valueOf("feature-group")};
+    const library = $("feature-choices").closest(".feature-library");
+    library.inert = true;
+    $("feature-argument").disabled = true;
+    $("feature-group").disabled = true;
     $("feature-submit").disabled = true;
     try {
       if (spec.writes) {
@@ -1116,11 +1188,15 @@
         if (dialog.returnValue !== "confirm") return;
         body.confirmed = true;
       }
+      outputLoading("#feature-output", spec.command);
       const result = await api("/features/" + encodeURIComponent(spec.command), {method: "POST", body: JSON.stringify(body)});
       renderCommand(result, spec.command, "#feature-output");
     } catch (error) {
-      toast(String(error?.message || error), true);
+      outputError("#feature-output", error.message || String(error), spec.command);
     } finally {
+      library.inert = false;
+      $("feature-argument").disabled = false;
+      $("feature-group").disabled = false;
       $("feature-submit").disabled = false;
     }
   }
@@ -1133,8 +1209,15 @@
         other.setAttribute("aria-pressed", String(other === tab));
       }
     }));
-    $("feature-category").addEventListener("change", chooseCategory);
-    $("feature-command").addEventListener("change", chooseFeature);
+    document.querySelectorAll("[data-heatmap]").forEach(button => {
+      button.addEventListener("click", () => showHeatmap(button.dataset.heatmap));
+    });
+    $("feature-category").addEventListener("change", filterFeatures);
+    $("feature-search").addEventListener("input", filterFeatures);
+    $("feature-choices").addEventListener("click", event => {
+      const button = event.target.closest("button[data-feature]");
+      if (button) chooseFeature(features.find(f => f.command === button.dataset.feature));
+    });
     $("feature-group").addEventListener("focus", loadFeatureGroups);
     $("feature-form").addEventListener("submit", submitFeature);
     document.querySelectorAll("[data-view]").forEach((item) => {

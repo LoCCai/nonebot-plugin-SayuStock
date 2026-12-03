@@ -289,6 +289,9 @@ def test_stock_page_covers_every_command_intent_and_period(client):
     }
     rendered = set(re.findall(r'data-command-intent="([a-z]+)"', text))
     assert rendered == intents
+    assert re.findall(r'data-heatmap="([^"]+)"', text) == ["A股", "港股", "美股"]
+    for field in ("feature-search", "feature-category", "feature-choices", "feature-argument", "feature-confirm"):
+        assert f'id="{field}"' in text
     for period in ("5k", "15k", "30k", "60k", "日k", "周k", "月k", "季k", "半年k", "年k"):
         assert f'value="{period}"' in text
     for day in ("1", "2", "3", "4", "5"):
