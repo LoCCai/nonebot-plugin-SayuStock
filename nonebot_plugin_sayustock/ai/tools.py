@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-import asyncio
 import json
+import asyncio
 from typing import Any
 
 from nonebot.log import logger
