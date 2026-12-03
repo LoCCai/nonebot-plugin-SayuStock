@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import field, dataclass
+from types import SimpleNamespace
 
 from nonebot_plugin_sayustock.platform import from_event
 
@@ -72,8 +73,14 @@ def test_onebot_v12_channel_event():
 
 def test_qq_official_event():
     bot = FakeBot(FakeAdapter("QQ"))
-    event = FakeEvent(group_id=None)
-    event.group_openid = "g1"  # type: ignore[attr-defined]
+    event = SimpleNamespace(group_id="legacy-group", group_openid="g1", id="mid",
+                            author=SimpleNamespace(id="legacy-user", member_openid="m1",
+                                                   member_nickname="群名片", member_role="admin"))
     unified = from_event(bot, event)
     assert unified.platform == "qq"
     assert unified.group_id == "g1"
+    assert unified.user_id == "m1"
+    assert unified.sender_name == "群名片"
+    assert unified.is_admin
+    event.author.member_role = "member"
+    assert not from_event(bot, event).is_admin

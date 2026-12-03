@@ -46,6 +46,9 @@ def bot_id(bot: Any) -> str:
 
 
 def is_admin(event: Any) -> bool:
+    if getattr(event, "group_openid", None):
+        author = getattr(event, "author", None)
+        return getattr(author, "member_role", None) in {"admin", "owner"}
     sender = getattr(event, "sender", None)
     role = _text(getattr(sender, "role", "")).lower()
     if role in {"owner", "admin", "administrator"}:
@@ -72,6 +75,9 @@ def from_event(bot: Any, event: Any, *, text: str | None = None) -> UnifiedEvent
         or (getattr(getattr(event, "author", None), "user_openid", None))
     )
     group_id = getattr(event, "group_id", None) or getattr(event, "group_openid", None)
+    if platform == "qq" and getattr(event, "group_openid", None):
+        group_id = event.group_openid
+        user_id = _text(getattr(getattr(event, "author", None), "member_openid", None)) or user_id
     channel_id = getattr(event, "channel_id", None)
     guild_id = getattr(event, "guild_id", None)
     message_id = _text(

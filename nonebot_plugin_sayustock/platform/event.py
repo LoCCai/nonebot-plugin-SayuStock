@@ -44,7 +44,7 @@ def _sender_name(event: Any) -> str:
         if value:
             return _text(value)
     author = getattr(event, "author", None)
-    for attr in ("username", "nickname", "name"):
+    for attr in ("member_nickname", "username", "nickname", "name"):
         value = getattr(author, attr, None)
         if value:
             return _text(value)
